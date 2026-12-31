@@ -1,4 +1,5 @@
 #include "bus.h"
+#include <cstdio>
 #include <iterator>
 #include <utility>
 #include <vector>
@@ -11,40 +12,57 @@ Bus& Bus::getInstance()
 	return instance;
 }
 
+bool Bus::checkOwnerThread(const char* operation) const noexcept
+{
+	if (std::this_thread::get_id() == ownerThread_) return true;
+
+	std::fprintf(stderr, "AMB: Bus::%s must run on the owner thread.\n", operation);
+	return false;
+}
+
 void Bus::bindEvent(const std::string& identifier, Event event)
 {
+	if (!checkOwnerThread(__func__)) return;
 	if (!event) return;
 
 	const auto [first, last] = bindings_.equal_range(identifier);
 	for (auto it = first; it != last; ++it)
 	{
-		if (it->second == event) return;
+		if (*it->second == event) return;
 	}
 
-	bindings_.emplace(identifier, std::move(event));
+	bindings_.emplace(identifier, std::make_shared<Event>(std::move(event)));
 }
 
 void Bus::unbindEvent(const std::string& identifier, const Event& event)
 {
+	if (!checkOwnerThread(__func__)) return;
+
 	const auto [first, last] = bindings_.equal_range(identifier);
 	for (auto it = first; it != last; ++it)
 	{
-		if (it->second != event) continue;
-		it->second.reset();
+		if (*it->second != event) continue;
+		it->second->reset();
+		bindings_.erase(it);
 		return;
 	}
 }
 
 void Bus::unbindEvent(const Event& event)
 {
-	for (auto& binding : bindings_)
-	{
-		if (binding.second == event) binding.second.reset();
-	}
+	if (!checkOwnerThread(__func__)) return;
+
+	std::erase_if(bindings_, [&event](const auto& binding) {
+		if (*binding.second != event) return false;
+		binding.second->reset();
+		return true;
+	});
 }
 
 void Bus::emit(const Message& message) const
 {
+	if (!checkOwnerThread(__func__)) return;
+
 	const auto [first, last] = bindings_.equal_range(message.Identifier);
 	if (first == last) return;
 
@@ -54,22 +72,22 @@ void Bus::emit(const Message& message) const
 	// A handler can unregister itself or another receiver during dispatch.
 	if (std::next(first) == last)
 	{
-		first->second(message);
+		const auto receiver = first->second;
+		(*receiver)(message);
 		return;
 	}
 
-	std::vector<const Event*> receivers;
+	std::vector<std::shared_ptr<const Event>> receivers;
 	for (auto it = first; it != last; ++it)
-	{
-		if (it->second) receivers.push_back(&it->second);
-	}
+		receivers.push_back(it->second);
 
-	for (const auto* event : receivers)
+	for (const auto& event : receivers)
 		(*event)(message);
 }
 
 void Bus::reply(const Message& request, const void* payload, Event callback)
 {
+	if (!getInstance().checkOwnerThread(__func__)) return;
 	if (!request.Callback) return;
 
 	request.Callback({ "reply", payload, std::move(callback) });

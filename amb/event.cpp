@@ -1,6 +1,10 @@
 #include "event.h"
+#include <atomic>
+#include <cstdio>
+#include <exception>
 #include <random>
 #include <utility>
+#include "bus.h"
 
 namespace amb {
 
@@ -9,11 +13,18 @@ namespace {
 std::uint64_t nextEventId()
 {
 	// xorshift64 visits each nonzero ID once per cycle. Zero denotes an empty Event.
-	static std::uint64_t sState{ std::random_device{}() + 1ULL };
-	sState ^= sState << 13;
-	sState ^= sState >> 7;
-	sState ^= sState << 17;
-	return sState;
+	static std::atomic<std::uint64_t> sState{ std::random_device{}() + 1ULL };
+	auto current = sState.load(std::memory_order_relaxed);
+	std::uint64_t next;
+	do
+	{
+		next = current;
+		next ^= next << 13;
+		next ^= next >> 7;
+		next ^= next << 17;
+	}
+	while (!sState.compare_exchange_weak(current, next, std::memory_order_relaxed));
+	return next;
 }
 
 } // namespace
@@ -50,7 +61,22 @@ Event& Event::operator=(Event&& other) noexcept
 
 void Event::operator()(const Message& message) const
 {
-	if (handler_) handler_(message);
+	if (!handler_) return;
+
+	// A handler can unbind itself before throwing.
+	const auto eventId = static_cast<unsigned long long>(id_);
+	try
+	{
+		handler_(message);
+	}
+	catch (const std::exception& error)
+	{
+		std::fprintf(stderr, "AMB: Event %llu failed for '%s': %s\n", eventId, message.Identifier.c_str(), error.what());
+	}
+	catch (...)
+	{
+		std::fprintf(stderr, "AMB: Event %llu failed for '%s': unknown C++ exception\n", eventId, message.Identifier.c_str());
+	}
 }
 
 bool Event::operator==(const Event& other) const noexcept

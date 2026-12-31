@@ -1,5 +1,7 @@
 #pragma once
+#include <memory>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include "event.h"
 
@@ -22,6 +24,7 @@ public:
 	Bus(const Bus&) = delete;
 	Bus& operator=(const Bus&) = delete;
 
+	// Call this on the host thread before any other Bus operation, including reply().
 	static Bus& getInstance();
 
 	void bindEvent(const std::string& identifier, Event event);
@@ -37,7 +40,10 @@ private:
 	Bus() = default;
 	~Bus() = default;
 
-	std::unordered_multimap<std::string, Event> bindings_;
+	bool checkOwnerThread(const char* operation) const noexcept;
+
+	const std::thread::id ownerThread_ = std::this_thread::get_id();
+	std::unordered_multimap<std::string, std::shared_ptr<Event>> bindings_;
 };
 
 } // namespace amb
