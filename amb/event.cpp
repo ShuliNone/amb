@@ -2,7 +2,6 @@
 #include <atomic>
 #include <cstdio>
 #include <exception>
-#include <random>
 #include <utility>
 #include "bus.h"
 
@@ -13,18 +12,15 @@ namespace {
 std::uint64_t nextEventId()
 {
 	// xorshift64 visits each nonzero ID once per cycle. Zero denotes an empty Event.
-	static std::atomic<std::uint64_t> sState{ std::random_device{}() + 1ULL };
-	auto current = sState.load(std::memory_order_relaxed);
-	std::uint64_t next;
+	// The counter now visits the same range in ascending order.
+	static std::atomic<std::uint64_t> sNextId{ 1 };
+	std::uint64_t id;
 	do
 	{
-		next = current;
-		next ^= next << 13;
-		next ^= next >> 7;
-		next ^= next << 17;
+		id = sNextId.fetch_add(1, std::memory_order_relaxed);
 	}
-	while (!sState.compare_exchange_weak(current, next, std::memory_order_relaxed));
-	return next;
+	while (id == 0);
+	return id;
 }
 
 } // namespace
