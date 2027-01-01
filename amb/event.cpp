@@ -1,69 +1,65 @@
-#include "event.h"
+#include "event.hpp"
 #include <atomic>
 #include <cstdio>
 #include <exception>
 #include <utility>
-#include "bus.h"
 
 namespace amb {
 
 namespace {
 
-std::uint64_t nextEventId()
-{
-	// xorshift64 visits each nonzero ID once per cycle. Zero denotes an empty Event.
-	// The counter now visits the same range in ascending order.
-	static std::atomic<std::uint64_t> sNextId{ 1 };
-	std::uint64_t id;
-	do
+	std::uint64_t nextEventId()
 	{
-		id = sNextId.fetch_add(1, std::memory_order_relaxed);
+		// xorshift64 visits each nonzero ID once per cycle. Zero denotes an empty Event.
+		// The counter now visits the same range in ascending order.
+		static std::atomic<std::uint64_t> sNextId{ 1 };
+		std::uint64_t id;
+		do
+		{
+			id = sNextId.fetch_add(1, std::memory_order_relaxed);
+		}
+		while (id == 0);
+		return id;
 	}
-	while (id == 0);
-	return id;
-}
 
 } // namespace
 
-Event::Event(Handler handler)
-	: id_(handler ? nextEventId() : 0), handler_(handler)
+IEvent::IEvent(bool valid) noexcept
+	: id_(valid ? nextEventId() : 0)
 {
 }
 
-Event::Event(const Event& other)
-	: Event(other.handler_)
+IEvent::IEvent(const IEvent& other) noexcept
+	: IEvent(other.id_ != 0)
 {
 }
 
-Event::Event(Event&& other) noexcept
-	: id_(std::exchange(other.id_, 0)), handler_(std::exchange(other.handler_, nullptr))
+IEvent::IEvent(IEvent&& other) noexcept
+	: id_(std::exchange(other.id_, 0))
 {
 }
 
-Event& Event::operator=(const Event& other)
+IEvent& IEvent::operator=(const IEvent& other) noexcept
 {
-	if (this != &other) *this = Event(other);
+	if (this != &other) id_ = other.id_ ? nextEventId() : 0;
 	return *this;
 }
 
-Event& Event::operator=(Event&& other) noexcept
+IEvent& IEvent::operator=(IEvent&& other) noexcept
 {
-	if (this == &other) return *this;
-
-	id_ = std::exchange(other.id_, 0);
-	handler_ = std::exchange(other.handler_, nullptr);
+	if (this != &other) id_ = std::exchange(other.id_, 0);
 	return *this;
 }
 
-void Event::operator()(const Message& message) const
+void IEvent::dispatch(const type::Message& message, const detail::ResultSink* results) const noexcept
 {
-	if (!handler_) return;
+	if (!*this) return;
 
 	// A handler can unbind itself before throwing.
 	const auto eventId = static_cast<unsigned long long>(id_);
 	try
 	{
-		handler_(message);
+		invoke(message, results);
 	}
 	catch (const std::exception& error)
 	{
@@ -75,25 +71,16 @@ void Event::operator()(const Message& message) const
 	}
 }
 
-bool Event::operator==(const Event& other) const noexcept
+bool IEvent::operator==(const IEvent& other) const noexcept
 {
-	return handler_ == other.handler_;
+	if (!*this || !other) return !*this && !other;
+	return sameTarget(other);
 }
 
-Event::operator bool() const noexcept
-{
-	return handler_ != nullptr;
-}
-
-void Event::reset() noexcept
+void IEvent::reset() noexcept
 {
 	id_ = 0;
-	handler_ = nullptr;
-}
-
-std::uint64_t Event::getId() const noexcept
-{
-	return id_;
+	clearTarget();
 }
 
 } // namespace amb

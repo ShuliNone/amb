@@ -4,12 +4,12 @@ namespace {
 
 bool gPongReceived = false;
 
-void onPing(const amb::Message& request)
+void onPing(const amb::type::Message& request)
 {
 	amb::Bus::reply(request);
 }
 
-void onPong(const amb::Message&)
+void onPong(const amb::type::Message&)
 {
 	gPongReceived = true;
 }

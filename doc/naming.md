@@ -25,7 +25,9 @@ AMB 使用 **C++23**。无论是仅提供头文件还是构建静态库，链接
 | 常量 | 小写 `k` + 大驼峰 | `kInvalidId` |
 | 宏 | 全大写，以下划线分词 | `AMB_VERSION_MAJOR` |
 
-消息结构体 `Message` 与 `Bus` 一起定义在 `bus.h` 中。发送方法命名为 `emit()`。
+核心类 `Bus`、`IEvent` 和 `Event` 位于 `amb`。`Bus` 定义在 [`bus.h`](../amb/bus.h) 中，发送方法命名为 `emit()`。
+
+[`types.hpp`](../amb/types.hpp) 在 `amb::type` 中定义公开数据类 `Payload`、`Result` 和 `Message`。`Payload` 和 `Result` 私有继承内部基类 `amb::detail::IContent`。对外接口使用具体的数据类型。
 
 仅当文件中的声明与定义全部属于同一个嵌套命名空间时，才使用 `namespace amb::detail` 这样的简写。其他情况逐层展开。
 
@@ -42,6 +44,7 @@ AMB 使用 **C++23**。无论是仅提供头文件还是构建静态库，链接
 
 - 源码目录按职责命名。新目录优先使用单数名词，全部小写，多词以下划线分隔。
 - 文件名尽量简短，通常取自主要类型的名称，使用小写字母和下划线。同一主要类型的声明与实现使用相同的文件名主干，例如 `bus.h` 和 `bus.cpp`、`event_registry.h` 和 `event_registry.cpp`。
+- 定义接口类或类模板的头文件使用 `.hpp`，其余头文件使用 `.h`。单纯继承其他类或定义函数模板（包括成员函数模板）不影响后缀选择。
 - **每个文件定义一个类是个人习惯。** 同一个文件可以定义多个类，按职责和阅读便利性决定是否拆分。
 
 用户代码以 `#include <amb/bus.h>` 引入[头文件](../amb/bus.h)。[根目录的 CMake 配置](../CMakeLists.txt) 递归收集 `amb/` 下的 `.h`、`.hpp` 和 `.cpp`。示例和测试放在各自的目录，避免编入库目标。
@@ -49,27 +52,25 @@ AMB 使用 **C++23**。无论是仅提供头文件还是构建静态库，链接
 ## 排版
 
 - C++ 和 CMake 使用 Tab 缩进，宽度为 4。
-- **命名空间不增加缩进。** 具名、匿名、嵌套命名空间及 `namespace amb::detail` 简写均遵循此规则。每一层的直接成员与 `namespace` 声明对齐。
+- **最外层命名空间不增加缩进。** 每嵌套一层命名空间，内部代码增加一个 Tab。匿名命名空间也遵循此规则。最外层的 `namespace amb::detail` 简写按一层处理。
 - 命名空间的左花括号与声明同行，右花括号与声明对齐。具名命名空间结束时注明名称。
 - 类、函数和控制语句的花括号独占一行，块内正常缩进。`public:`、`protected:` 和 `private:` 与类声明对齐。
 - 指针和引用符号靠近类型，例如 `void* object`、`const Message& message`。
 - 避免为对齐添加多余空白。
 
-下面的示例中，`detail` 的直接成员与 `namespace amb` 对齐。函数体缩进一级。
+下面的示例中，`IEvent` 与最外层命名空间声明对齐，`type` 中的 `Message` 缩进一级。
 
 ```cpp
 namespace amb {
 
-struct Message;
+class IEvent;
 
-namespace detail {
+namespace type {
 
-bool hasSource(const Message* source)
-{
-	return source != nullptr;
-}
+	class Message;
 
-} // namespace detail
+} // namespace type
+
 } // namespace amb
 ```
 

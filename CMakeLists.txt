@@ -7,6 +7,7 @@ option(AMB_BUILD_EXAMPLES "Build AMB examples" ${PROJECT_IS_TOP_LEVEL})
 file(GLOB_RECURSE AMB_HEADERS CONFIGURE_DEPENDS
     "amb/*.h"
     "amb/*.hpp"
+    "amb/*.inl"
 )
 
 file(GLOB_RECURSE AMB_SOURCES CONFIGURE_DEPENDS
@@ -26,5 +27,6 @@ endif()
 add_library(amb::amb ALIAS amb)
 
 if(AMB_BUILD_TESTS)
+	enable_testing()
 	add_subdirectory(tests)
 endif()
